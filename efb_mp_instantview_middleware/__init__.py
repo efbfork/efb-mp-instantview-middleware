@@ -5,11 +5,12 @@ from typing import Any, Dict, Optional
 import re
 
 import yaml
+from requests import RequestException
 
 from ehforwarderbot import coordinator, Middleware, Message
 from ehforwarderbot.utils import get_config_path
 from . import __version__ as version
-from .telegraph import Telegraph
+from .telegraph import NoPage, Telegraph
 
 
 class MPInstantViewMiddleware(Middleware):
@@ -80,11 +81,13 @@ class MPInstantViewMiddleware(Middleware):
         return message
 
     def process_url(self, message: Message):
+        mp_url = getattr(message.attributes, 'url', None)
+        if not mp_url or not self.mp_pattern.match(mp_url):
+            return message
+        asked = 'WeChat'
         try:
-            mp_url = message.attributes.url
-            if not self.mp_pattern.match(mp_url):
-                return message
             page = self.telegraph.process_url(mp_url)
+            asked = 'telegra.ph'
             url = self.telegraph.publish(
                 page['title'],
                 page['author'],
@@ -92,6 +95,12 @@ class MPInstantViewMiddleware(Middleware):
             )
             message.attributes.image = url
         except Exception as e:
-            self.logger.debug('Failed to process mp url!')
-            self.logger.debug(e)
+            # Only the text of NoPage is fit for the log, others can hold the article's address.
+            if isinstance(e, NoPage):
+                reason = str(e)
+            elif isinstance(e, RequestException):
+                reason = f'request to {asked} failed ({type(e).__name__})'
+            else:
+                reason = f'page not understood ({type(e).__name__})'
+            self.logger.error('No reading page for an article: %s', reason)
         return message

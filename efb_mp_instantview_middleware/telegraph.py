@@ -5,6 +5,10 @@ from bs4 import BeautifulSoup as bs
 from bs4 import Tag, NavigableString
 
 
+class NoPage(Exception):
+    '''Why an article gets no page, in words for the log: nothing of the article itself.'''
+
+
 class Telegraph:
     def __init__(self, token, proxy):
         self.tags = {
@@ -58,13 +62,21 @@ class Telegraph:
         }
         # response = self.http.request('POST', self.publish_url, fields=fields).data.decode('utf-8')
         # response = json.loads(response)
-        response = self.publisher.post(self.publish_url, data=fields, timeout=(10, 20)).json()
-        return response['result']['url']
+        response = self.publisher.post(self.publish_url, data=fields, timeout=(10, 20))
+        try:
+            answer = response.json()
+        except ValueError:
+            raise NoPage(f'telegra.ph refused (HTTP {response.status_code})') from None
+        if 'result' not in answer:
+            raise NoPage(f'telegra.ph refused ({answer.get("error")})')
+        return answer['result']['url']
 
     def tag2node(self, tag: Tag):
         node = dict()
         if type(tag) == NavigableString:
             return str(tag)
+        if isinstance(tag, NavigableString):
+            raise NoPage(f'page not understood ({type(tag).__name__} in #js_content)')
         tag_name = tag.name
         if tag_name == 'br' or tag_name == 'script':
             return ''
@@ -116,6 +128,12 @@ class Telegraph:
 
         content = list()
         content_tags = soup.select('#js_content')
+        if not content_tags:
+            if res.status_code != 200:
+                raise NoPage(f'WeChat refused (HTTP {res.status_code})')
+            if 'captcha' in res.url or '环境异常' in soup.text:
+                raise NoPage('WeChat refused (verification page)')
+            raise NoPage('page not understood (#js_content is missing)')
         for tag in content_tags:
             content.append(self.tag2node(tag))
 
