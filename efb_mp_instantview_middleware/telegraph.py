@@ -26,7 +26,7 @@ class Page(TypedDict):
     content: List[Node]
 
 
-def dump(content) -> str:
+def dump(content: Union[Node, List[Node]]) -> str:
     return json.dumps(content, ensure_ascii=False, separators=(',', ':'))
 
 
@@ -35,7 +35,7 @@ class NoPage(Exception):
 
 
 class Telegraph:
-    def __init__(self, token: Optional[str], proxy: Optional[str]):
+    def __init__(self, token: Optional[str], proxy: Optional[str]) -> None:
         self.tags = {
             'a', 'aside', 'b', 'blockquote', 'br', 'code',
             'em', 'figcaption', 'figure', 'h3', 'h4', 'hr',
@@ -158,11 +158,11 @@ class Telegraph:
         return node
 
     @staticmethod
-    def shared(soup) -> List[Node]:
+    def shared(soup: bs) -> List[Node]:
         '''
         A post that shares another article: its own line, and a quote that links the article
         '''
-        def text(name):
+        def text(name: str):
             return soup.select(name)[0].text.strip()
 
         link = {'href': str(soup.select('#js_share_source')[0]['data-url'])}

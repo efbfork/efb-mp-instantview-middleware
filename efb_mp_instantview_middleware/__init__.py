@@ -42,7 +42,7 @@ class MPInstantViewMiddleware(Middleware):
         "plugins.%s.MPInstantViewMiddleware" % middleware_id)
 
     mp_pattern = re.compile('(https?:\/\/)?mp.weixin.qq.com\/.*')
-    def __init__(self, instance_id: Optional[InstanceID] = None):
+    def __init__(self, instance_id: Optional[InstanceID] = None) -> None:
         super().__init__()
         self.config: Dict[str, Any] = self.load_config()
         token: Optional[str] = self.config.get("telegraph_token")
@@ -95,7 +95,7 @@ class MPInstantViewMiddleware(Middleware):
         message = self.process_url(message)
         return message
 
-    def process_url(self, message: Message):
+    def process_url(self, message: Message) -> Message:
         mp_url = getattr(message.attributes, 'url', None)
         if not mp_url or not self.mp_pattern.match(mp_url):
             return message
@@ -112,7 +112,7 @@ class MPInstantViewMiddleware(Middleware):
             timer.start()
         return message
 
-    def try_again(self, edit: Message):
+    def try_again(self, edit: Message) -> None:
         reason = self.add_page(edit)
         if reason:
             self.logger.error('No reading page for an article at the second try: %s', reason)
