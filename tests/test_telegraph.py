@@ -56,6 +56,13 @@ def test_long_article_is_spread_over_linked_pages(publish):
     ]
 
 
+def test_styled_text_stays_in_its_line(publish):
+    body = '<p><span>One <span>line </span></span><strong><span>of </span></strong><font>text</font><br>next</p>'
+    address, pages = publish(ARTICLE % ('Title', body))
+    assert pages[address][1] == [{'tag': 'p', 'children': [{'tag': 'p', 'children': [
+        'One ', 'line ', {'tag': 'strong', 'children': ['of ']}, 'text', {'tag': 'br'}, 'next']}]}]
+
+
 def test_refused_token_is_tried_once_more(publish):
     address, pages = publish(ARTICLE % ('Title', 'Text'), ['ACCESS_TOKEN_INVALID'])
     assert pages[address] == ('Title', [{'tag': 'p', 'children': ['Text']}])

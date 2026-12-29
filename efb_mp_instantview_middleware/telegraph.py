@@ -9,6 +9,9 @@ from bs4.element import PageElement
 # Telegraph takes 65,536 bytes of content for a page, counted as sent. The rest is room for the link to the next page.
 PAGE_SIZE = 64000
 
+# Tags that only style their text. Telegraph has none of them, and a paragraph in their place breaks the line.
+STYLE_TAGS = ('span', 'font')
+
 
 class Element(TypedDict, total=False):
     '''A Telegraph node that is not plain text.'''
@@ -137,7 +140,9 @@ class Telegraph:
         assert isinstance(tag, Tag)  # bs4 has no other kinds of element.
         node: Element = {}
         tag_name = tag.name
-        if tag_name == 'br' or tag_name == 'script':
+        if tag_name == 'br':
+            return {'tag': 'br'}
+        if tag_name == 'script':
             return ''
         if tag_name == 'iframe':
             node['tag'] = "a"
@@ -154,8 +159,17 @@ class Telegraph:
             node['attrs'] = attrs
 
         if len(tag) > 0:
-            node['children'] = [self.tag2node(t) for t in tag if t]
+            node['children'] = self.child_nodes(tag)
         return node
+
+    def child_nodes(self, tag: Tag) -> List[Node]:
+        nodes: List[Node] = []
+        for child in tag:
+            if isinstance(child, Tag) and child.name in STYLE_TAGS:
+                nodes += self.child_nodes(child)
+            elif child:
+                nodes.append(self.tag2node(child))
+        return nodes
 
     @staticmethod
     def shared(soup: bs) -> List[Node]:
