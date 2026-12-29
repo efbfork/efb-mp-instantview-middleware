@@ -1,15 +1,32 @@
 import json
 import requests
-from typing import List, Dict
+from typing import Dict, List, Optional, TypedDict, Union
 from bs4 import BeautifulSoup as bs
 from bs4 import Tag, NavigableString
+from bs4.element import PageElement
 
 
 # Telegraph takes 65,536 bytes of content for a page, counted as sent. The rest is room for the link to the next page.
 PAGE_SIZE = 64000
 
 
-def dump(content) -> str:
+class Element(TypedDict, total=False):
+    '''A Telegraph node that is not plain text.'''
+    tag: str
+    attrs: Dict[str, str]
+    children: List['Node']
+
+
+Node = Union[str, Element]
+
+
+class Page(TypedDict):
+    title: str
+    author: str
+    content: List[Node]
+
+
+def dump(content: Union[Node, List[Node]]) -> str:
     return json.dumps(content, ensure_ascii=False, separators=(',', ':'))
 
 
@@ -18,7 +35,7 @@ class NoPage(Exception):
 
 
 class Telegraph:
-    def __init__(self, token, proxy):
+    def __init__(self, token: Optional[str], proxy: Optional[str]) -> None:
         self.tags = {
             'a', 'aside', 'b', 'blockquote', 'br', 'code',
             'em', 'figcaption', 'figure', 'h3', 'h4', 'hr',
@@ -32,15 +49,14 @@ class Telegraph:
         self.spider.headers.update({
             'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 13_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.1 Mobile/15E148 Safari/604.1'
         })
-        proxies = {
-            'http': proxy,
-            'https': proxy
-        }
         self.publisher = requests.Session()
         if proxy:
-            self.publisher.proxies = proxies
+            self.publisher.proxies = {
+                'http': proxy,
+                'https': proxy
+            }
 
-    def publish(self, title: str, author: str, content: List[Dict[str, str]]):
+    def publish(self, title: str, author: str, content: List[Node]):
         '''
         :param title: str, title of telegraph page
         :param author: str, author of the page
@@ -70,7 +86,7 @@ class Telegraph:
             url = self.create_page(title[:256 - len(mark)] + mark, author, nodes)
         return url
 
-    def create_page(self, title: str, author: str, content: list):
+    def create_page(self, title: str, author: str, content: List[Node]):
         fields = {
             'path': title,
             'return_content': 'true',
@@ -93,11 +109,12 @@ class Telegraph:
             raise NoPage(f'telegra.ph refused ({answer.get("error")})')
         return answer['result']['url']
 
-    def split(self, content: list):
+    def split(self, content: List[Node]) -> List[List[Node]]:
         '''
         Spread nodes over pages. A node too big for a page is replaced by its children.
         '''
-        pages, room = [], 0
+        pages: List[List[Node]] = []
+        room = 0
         rest = content[::-1]
         while rest:
             node = rest.pop()
@@ -112,25 +129,27 @@ class Telegraph:
             room -= size
         return pages
 
-    def tag2node(self, tag: Tag):
-        node = dict()
+    def tag2node(self, tag: PageElement) -> Node:
         if type(tag) == NavigableString:
             return str(tag)
         if isinstance(tag, NavigableString):
             raise NoPage(f'page not understood ({type(tag).__name__} in #js_content)')
+        assert isinstance(tag, Tag)  # bs4 has no other kinds of element.
+        node: Element = {}
         tag_name = tag.name
         if tag_name == 'br' or tag_name == 'script':
             return ''
         if tag_name == 'iframe':
             node['tag'] = "a"
-            node['attrs'] = {'href': tag.attrs.get('data-src', tag.attrs.get('src', ''))}
-            node['children'] = [node['attrs']['href']]
+            href = str(tag.attrs.get('data-src', tag.attrs.get('src', '')))
+            node['attrs'] = {'href': href}
+            node['children'] = [href]
             return node
         node['tag'] = tag_name if tag_name in self.tags else 'p'
         # Telegraph knows no other attributes.
-        attrs = {name: tag[name] for name in ('href', 'src') if name in tag.attrs}
+        attrs = {name: str(tag[name]) for name in ('href', 'src') if name in tag.attrs}
         if tag_name == 'img':
-            attrs['src'] = tag.get('data-src', '')
+            attrs['src'] = str(tag.get('data-src', ''))
         if attrs:
             node['attrs'] = attrs
 
@@ -139,14 +158,14 @@ class Telegraph:
         return node
 
     @staticmethod
-    def shared(soup) -> list:
+    def shared(soup: bs) -> List[Node]:
         '''
         A post that shares another article: its own line, and a quote that links the article
         '''
-        def text(name):
+        def text(name: str):
             return soup.select(name)[0].text.strip()
 
-        link = {'href': soup.select('#js_share_source')[0]['data-url']}
+        link = {'href': str(soup.select('#js_share_source')[0]['data-url'])}
         return [
             {'tag': 'p', 'children': [text('#js_share_notice')]},
             {'tag': 'blockquote', 'children': [
@@ -155,7 +174,7 @@ class Telegraph:
             ]}
         ]
 
-    def process_url(self, url: str):
+    def process_url(self, url: str) -> Page:
         '''
         Return author, title and content from a given url
         '''
@@ -178,7 +197,7 @@ class Telegraph:
         except IndexError:
             author = 'Unknown Author'
 
-        content = list()
+        content: List[Node] = list()
         content_tags = soup.select('#js_content')
         if not content_tags:
             if res.status_code != 200:

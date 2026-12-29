@@ -63,3 +63,11 @@ proxy_url: PROXY_URL
 
 ### Restart EFB.
 
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+uv run pyrefly check
+```

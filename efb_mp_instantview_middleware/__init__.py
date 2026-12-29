@@ -12,6 +12,8 @@ import yaml
 from requests import RequestException
 
 from ehforwarderbot import coordinator, Middleware, Message
+from ehforwarderbot.message import LinkAttribute
+from ehforwarderbot.types import InstanceID, MessageID, ModuleID
 from ehforwarderbot.utils import get_config_path
 from . import __version__ as version
 from .telegraph import NoPage, Telegraph
@@ -33,22 +35,22 @@ class MPInstantViewMiddleware(Middleware):
     Author: Catbaron <https://github.com/catbaron0>, 
     """
 
-    middleware_id: str = "catbaron.mp_instantview"
+    middleware_id: ModuleID = ModuleID("catbaron.mp_instantview")
     middleware_name: str = "MP InstantView Middleware"
     __version__ = version.__version__
     logger: logging.Logger = logging.getLogger(
         "plugins.%s.MPInstantViewMiddleware" % middleware_id)
 
     mp_pattern = re.compile('(https?:\/\/)?mp.weixin.qq.com\/.*')
-    def __init__(self, instance_id: str = None):
+    def __init__(self, instance_id: Optional[InstanceID] = None) -> None:
         super().__init__()
-        self.config: Dict[str: Any] = self.load_config()
-        token: str = self.config.get("telegraph_token")
-        proxy: str = self.config.get("proxy_url")
+        self.config: Dict[str, Any] = self.load_config()
+        token: Optional[str] = self.config.get("telegraph_token")
+        proxy: Optional[str] = self.config.get("proxy_url")
         self.telegraph = Telegraph(token, proxy)
         self.reading = threading.Lock()  # WeChat is asked for one article at a time.
 
-    def load_config(self) -> Optional[Dict]:
+    def load_config(self) -> Dict[str, Any]:
         config_path: Path = get_config_path(self.middleware_id)
         if not config_path.exists():
             raise FileNotFoundError('The configure file does not exist!')
@@ -60,7 +62,7 @@ class MPInstantViewMiddleware(Middleware):
 
     @staticmethod
     def is_mp(message: Message) -> bool:
-        if not message.attributes:
+        if not isinstance(message.attributes, LinkAttribute):
             return False
         if not message.chat.vendor_specific.get('is_mp', False):
             return False
@@ -93,7 +95,7 @@ class MPInstantViewMiddleware(Middleware):
         message = self.process_url(message)
         return message
 
-    def process_url(self, message: Message):
+    def process_url(self, message: Message) -> Message:
         mp_url = getattr(message.attributes, 'url', None)
         if not mp_url or not self.mp_pattern.match(mp_url):
             return message
@@ -102,7 +104,7 @@ class MPInstantViewMiddleware(Middleware):
             self.logger.error('No reading page for an article: %s', reason)
         if reason and reason.startswith(TRY_AGAIN):
             # All articles of one push have the same ID. With its own, the edit finds this message and no other.
-            message.uid = json.dumps([[message.uid], [str(uuid.uuid5(uuid.NAMESPACE_URL, mp_url))]])
+            message.uid = MessageID(json.dumps([[message.uid], [str(uuid.uuid5(uuid.NAMESPACE_URL, mp_url))]]))
             edit = copy.copy(message)  # The master channel puts its own objects into the message it gets.
             edit.edit = True
             timer = threading.Timer(RETRY_SECONDS, self.try_again, (edit,))
@@ -110,7 +112,7 @@ class MPInstantViewMiddleware(Middleware):
             timer.start()
         return message
 
-    def try_again(self, edit: Message):
+    def try_again(self, edit: Message) -> None:
         reason = self.add_page(edit)
         if reason:
             self.logger.error('No reading page for an article at the second try: %s', reason)
@@ -120,17 +122,19 @@ class MPInstantViewMiddleware(Middleware):
 
     def add_page(self, message: Message) -> Optional[str]:
         """Link the article's page in the message, or return why it gets none, in words for the log."""
+        attributes = message.attributes
+        assert isinstance(attributes, LinkAttribute)  # Only a link has the URL that process_url has seen.
         asked = 'WeChat'
         try:
             with self.reading:
-                page = self.telegraph.process_url(message.attributes.url)
+                page = self.telegraph.process_url(attributes.url)
             asked = 'telegra.ph'
             url = self.telegraph.publish(
                 page['title'],
                 page['author'],
                 page['content']
             )
-            message.attributes.image = url
+            attributes.image = url
         except Exception as e:
             # Only the text of NoPage is fit for the log, others can hold the article's address.
             if isinstance(e, NoPage):
