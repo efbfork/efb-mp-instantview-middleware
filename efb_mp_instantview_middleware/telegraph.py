@@ -5,6 +5,14 @@ from bs4 import BeautifulSoup as bs
 from bs4 import Tag, NavigableString
 
 
+# Telegraph takes 65,536 bytes of content for a page, counted as sent. The rest is room for the link to the next page.
+PAGE_SIZE = 64000
+
+
+def dump(content) -> str:
+    return json.dumps(content, ensure_ascii=False, separators=(',', ':'))
+
+
 class NoPage(Exception):
     '''Why an article gets no page, in words for the log: nothing of the article itself.'''
 
@@ -51,25 +59,58 @@ class Telegraph:
                 children (Array of Node)
                     Optional. List of child nodes for the DOM element.
         '''
-        content_str = json.dumps(content)
+        pages = self.split(content)
+        url = None
+        # The last page goes first: each page links the one after it.
+        for number in range(len(pages), 0, -1):
+            nodes = pages[number - 1]
+            if url:
+                nodes.append({'tag': 'p', 'children': [{'tag': 'a', 'attrs': {'href': url}, 'children': ['下一页']}]})
+            mark = f' ({number}/{len(pages)})' if len(pages) > 1 else ''
+            url = self.create_page(title[:256 - len(mark)] + mark, author, nodes)
+        return url
+
+    def create_page(self, title: str, author: str, content: list):
         fields = {
             'path': title,
             'return_content': 'true',
             'access_token': self.token,
             'title': title,
             'author_name': author,
-            'content': content_str
+            'content': dump(content)
         }
         # response = self.http.request('POST', self.publish_url, fields=fields).data.decode('utf-8')
         # response = json.loads(response)
-        response = self.publisher.post(self.publish_url, data=fields, timeout=(10, 20))
-        try:
-            answer = response.json()
-        except ValueError:
-            raise NoPage(f'telegra.ph refused (HTTP {response.status_code})') from None
+        for _ in range(2):
+            response = self.publisher.post(self.publish_url, data=fields, timeout=(10, 20))
+            try:
+                answer = response.json()
+            except ValueError:
+                raise NoPage(f'telegra.ph refused (HTTP {response.status_code})') from None
+            if answer.get('error') != 'ACCESS_TOKEN_INVALID':
+                break
         if 'result' not in answer:
             raise NoPage(f'telegra.ph refused ({answer.get("error")})')
         return answer['result']['url']
+
+    def split(self, content: list):
+        '''
+        Spread nodes over pages. A node too big for a page is replaced by its children.
+        '''
+        pages, room = [], 0
+        rest = content[::-1]
+        while rest:
+            node = rest.pop()
+            size = len(dump(node).encode()) + 1
+            if size > PAGE_SIZE and isinstance(node, dict) and node.get('children'):
+                rest.extend(node['children'][::-1])
+                continue
+            if size > room:
+                pages.append([])
+                room = PAGE_SIZE
+            pages[-1].append(node)
+            room -= size
+        return pages
 
     def tag2node(self, tag: Tag):
         node = dict()
@@ -82,26 +123,37 @@ class Telegraph:
             return ''
         if tag_name == 'iframe':
             node['tag'] = "a"
-            node['attrs'] = tag.attrs
-            node['attrs']['href'] = tag.attrs.get('data-src', tag.attrs.get('src', ''))
+            node['attrs'] = {'href': tag.attrs.get('data-src', tag.attrs.get('src', ''))}
             node['children'] = [node['attrs']['href']]
             return node
         node['tag'] = tag_name if tag_name in self.tags else 'p'
-        attrs = tag.attrs
-        if 'display: none' in attrs.get('style', '') or \
-            'visibility: hidden' in attrs.get('style', ''):
-            attrs['hidden'] = 'True'
-        try:
-            del(attrs['style'])
-        except KeyError:
-            pass
+        # Telegraph knows no other attributes.
+        attrs = {name: tag[name] for name in ('href', 'src') if name in tag.attrs}
         if tag_name == 'img':
-            attrs['src'] = attrs.get('data-src', '')
-        node['attrs'] = attrs
+            attrs['src'] = tag.get('data-src', '')
+        if attrs:
+            node['attrs'] = attrs
 
         if len(tag) > 0:
             node['children'] = [self.tag2node(t) for t in tag if t]
         return node
+
+    @staticmethod
+    def shared(soup) -> list:
+        '''
+        A post that shares another article: its own line, and a quote that links the article
+        '''
+        def text(name):
+            return soup.select(name)[0].text.strip()
+
+        link = {'href': soup.select('#js_share_source')[0]['data-url']}
+        return [
+            {'tag': 'p', 'children': [text('#js_share_notice')]},
+            {'tag': 'blockquote', 'children': [
+                {'tag': 'p', 'children': [text('#js_share_author')]},
+                {'tag': 'p', 'children': [{'tag': 'a', 'attrs': link, 'children': [text('#original_panel_title')]}]}
+            ]}
+        ]
 
     def process_url(self, url: str):
         '''
@@ -136,6 +188,8 @@ class Telegraph:
             raise NoPage('page not understood (#js_content is missing)')
         for tag in content_tags:
             content.append(self.tag2node(tag))
+        if soup.select('#js_share_content'):
+            content = self.shared(soup)
 
         return {'title': title, 'author': author, 'content': content}
 
