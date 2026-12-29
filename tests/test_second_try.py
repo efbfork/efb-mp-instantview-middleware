@@ -104,6 +104,7 @@ def test_only_a_flood_wait_of_telegraph_is_tried_again(bridge):
                         answer('{"ok": false, "error": "CONTENT_TOO_BIG"}')]
     bridge.push(URL + 'a', URL + 'b')
     assert [sent[1:] for sent in bridge.sent] == [(False, URL + 'a', 'cover'), (False, URL + 'b', 'cover')]
+    assert len(bridge.timers) == 1
     assert bridge.pass_time() == [(bridge.sent[0][0], True, URL + 'a', 'https://telegra.ph/example')]
 
 
