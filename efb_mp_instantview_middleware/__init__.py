@@ -17,8 +17,12 @@ from . import __version__ as version
 from .telegraph import NoPage, Telegraph
 
 RETRY_SECONDS = 30 * 60
-"""How long to wait before reading an article again that WeChat hid behind its verification page.
-Not a measured value: such articles were still refused after 3 minutes and open after 2 hours."""
+"""How long to wait before trying again for an article's page, after one of TRY_AGAIN.
+Not a measured value: articles behind WeChat's verification page were still refused after 3 minutes and open after
+2 hours. Telegraph's FLOOD_WAIT asked for seconds after 10 new pages in 10 s, and for 51 minutes after 100 in an hour."""
+
+TRY_AGAIN = ('WeChat refused (verification page)', 'telegra.ph refused (FLOOD_WAIT_')
+"""The starts of the reasons that pass with time: WeChat hid the article, or Telegraph had too many new pages."""
 
 
 class MPInstantViewMiddleware(Middleware):
@@ -96,7 +100,7 @@ class MPInstantViewMiddleware(Middleware):
         reason = self.add_page(message)
         if reason:
             self.logger.error('No reading page for an article: %s', reason)
-        if reason == 'WeChat refused (verification page)':
+        if reason and reason.startswith(TRY_AGAIN):
             # All articles of one push have the same ID. With its own, the edit finds this message and no other.
             message.uid = json.dumps([[message.uid], [str(uuid.uuid5(uuid.NAMESPACE_URL, mp_url))]])
             edit = copy.copy(message)  # The master channel puts its own objects into the message it gets.

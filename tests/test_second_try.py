@@ -23,11 +23,13 @@ class Bridge(MasterChannel):
 
     def __init__(self, monkeypatch):
         self.answers, self.asked, self.sent, self.timers = [], [], [], []
+        self.published = []  # Telegraph's answers that are not a page.
         self.reading = threading.Lock()
         monkeypatch.setattr(MPInstantViewMiddleware, 'load_config', lambda self: {'telegraph_token': 'token'})
         middleware = MPInstantViewMiddleware()
         monkeypatch.setattr(middleware.telegraph.spider, 'get', self.wechat)
-        monkeypatch.setattr(middleware.telegraph.publisher, 'post', lambda *args, **kwargs: answer(PUBLISHED))
+        monkeypatch.setattr(middleware.telegraph.publisher, 'post',
+                            lambda *args, **kwargs: self.published.pop(0) if self.published else answer(PUBLISHED))
         monkeypatch.setattr(threading.Timer, 'start', lambda timer: self.timers.append(timer))
         monkeypatch.setattr(coordinator, 'master', self, raising=False)
         monkeypatch.setattr(coordinator, 'middlewares', [middleware])
@@ -94,6 +96,15 @@ def test_article_refused_twice_is_left_alone(bridge, caplog):
     assert len(bridge.timers) == 1
     assert caplog.messages == [
         NO_PAGE, 'No reading page for an article at the second try: WeChat refused (verification page)']
+
+
+def test_only_a_flood_wait_of_telegraph_is_tried_again(bridge):
+    bridge.answers = [PAGE, PAGE, PAGE]
+    bridge.published = [answer('{"ok": false, "error": "FLOOD_WAIT_5"}'),
+                        answer('{"ok": false, "error": "CONTENT_TOO_BIG"}')]
+    bridge.push(URL + 'a', URL + 'b')
+    assert [sent[1:] for sent in bridge.sent] == [(False, URL + 'a', 'cover'), (False, URL + 'b', 'cover')]
+    assert bridge.pass_time() == [(bridge.sent[0][0], True, URL + 'a', 'https://telegra.ph/example')]
 
 
 def test_edit_passes_untouched(bridge):
