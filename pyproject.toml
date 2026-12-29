@@ -1,0 +1,52 @@
+[project]
+name = "efb-mp-instantview-middleware"
+dynamic = ["version"]
+description = "WeChat Middleware of EH Forwarder Bot to enable instant view for official accounts' articles"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+authors = [{ name = "catbaron", email = "catbaron@live.cn" }]
+keywords = ["ehforwarderbot", "EH Forwarder Bot", "EH Forwarder Bot Slave Channel", "wechat", "weixin", "chatbot"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Communications :: Chat",
+    "Topic :: Utilities",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "ehforwarderbot>=2.0.0",
+    "PyYaml",
+    "bs4",
+    "requests[socks]",
+]
+
+[project.urls]
+Homepage = "https://github.com/catbaron0/efb-mp-instant-middleware"
+
+[project.entry-points."ehforwarderbot.middleware"]
+"catbaron.mp_instantview" = "efb_mp_instantview_middleware:MPInstantViewMiddleware"
+
+[dependency-groups]
+# ehforwarderbot imports pkg_resources, which setuptools 82 dropped
+dev = ["pyrefly", "pytest", "setuptools<82", "types-PyYAML", "types-requests"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = { attr = "efb_mp_instantview_middleware.__version__.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["efb_mp_instantview_middleware*"]
+
+[tool.pyrefly]
+project-includes = ["efb_mp_instantview_middleware", "tests"]
+search-path = [".", "tests"]  # as pytest does, for the tests' imports of one another
+
+# Tests hand stand-ins to typed code on purpose; "basic" still finds names, imports and syntax that are wrong.
+[[tool.pyrefly.sub-config]]
+matches = "tests/**"
+preset = "basic"
