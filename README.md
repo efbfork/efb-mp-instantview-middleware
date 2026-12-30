@@ -12,7 +12,7 @@ The middleware ID was `catbaron.mp_instanceview` before version 0.3.0. Please ta
 This middleware generates a telegraph page for links sent by official accounts of wechat, which will enable the instant view. Thus you need an `access_token` (introduced below).
 
 ## Dependense
-* Python >= 3.6
+* Python >= 3.12
 * EFB >= 2.0.0
 * PyYaml
 * bs4

@@ -4,7 +4,7 @@ import json
 import logging
 from pathlib import Path
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, override
 import re
 import uuid
 
@@ -41,7 +41,7 @@ class MPInstantViewMiddleware(Middleware):
     logger: logging.Logger = logging.getLogger(
         "plugins.%s.MPInstantViewMiddleware" % middleware_id)
 
-    mp_pattern = re.compile('(https?:\/\/)?mp.weixin.qq.com\/.*')
+    mp_pattern = re.compile(r'(https?:\/\/)?mp.weixin.qq.com\/.*')
     def __init__(self, instance_id: Optional[InstanceID] = None) -> None:
         super().__init__()
         self.config: Dict[str, Any] = self.load_config()
@@ -73,6 +73,7 @@ class MPInstantViewMiddleware(Middleware):
             return True
         return False
 
+    @override
     def process_message(self, message: Message) -> Optional[Message]:
         """
         Process a message with middleware
